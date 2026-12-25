@@ -16,9 +16,7 @@ class QueuedTransfer {
   final Device target;
   final List<CrossFile> files;
 
-  QueuedTransfer(this.target, List<CrossFile> files)
-    : id = const Uuid().v4(),
-      files = List.unmodifiable(files);
+  QueuedTransfer(this.target, List<CrossFile> files) : id = const Uuid().v4(), files = List.unmodifiable(files);
 }
 
 class TransferQueueState {
@@ -47,9 +45,7 @@ class TransferQueueNotifier extends Notifier<TransferQueueState> {
     // Only refresh a directly discovered HTTPS destination. The existing
     // SendProvider still pins the connection to the selected fingerprint.
     final discovered = ref.read(nearbyDevicesProvider).devices[job.target.fingerprint];
-    final target = job.target.https && discovered != null && discovered.https && discovered.ip != null
-        ? discovered
-        : job.target;
+    final target = job.target.https && discovered != null && discovered.https && discovered.ip != null ? discovered : job.target;
     return ref.notifier(sendProvider).runQueuedSession(sessionId: job.id, target: target, files: job.files);
   }
 
