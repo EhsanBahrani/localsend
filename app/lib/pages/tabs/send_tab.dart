@@ -592,67 +592,78 @@ extension on SessionStatus {
   }
 }
 
-
 /// Queue UI; stays on the Send tab while transfers run.
 class _TransferQueuePanel extends StatelessWidget {
   const _TransferQueuePanel();
 
   @override
   Widget build(BuildContext context) {
-    return Consumer(builder: (context, ref) {
-      final queue = ref.watch(transferQueueProvider);
-      if (!queue.busy && queue.failures.isEmpty) return const SizedBox.shrink();
-      final active = queue.active;
-      final session = active == null ? null : ref.watch(sendProvider)[active.id];
-      final transfers = ref.watch(fileTransferProvider);
-      final files = session?.files.values.where(
-        (file) => transfers.getStatus(sessionId: active!.id, fileId: file.file.id) != FileStatus.skipped,
-      );
-      final total = files?.fold<int>(0, (sum, file) => sum + file.file.size) ?? 0;
-      final sent = files?.fold<double>(0, (sum, file) => sum + file.file.size * transfers.getProgress(sessionId: active!.id, fileId: file.file.id)) ?? 0;
-      return Card(
-        margin: const EdgeInsets.symmetric(horizontal: _horizontalPadding, vertical: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ListTile(title: Text(t.general.queue), subtitle: Text('${queue.pending.length}')),
-            if (active != null) ...[
-              ListTile(
-                leading: const Icon(Icons.upload),
-                title: Text(active.target.alias),
-                subtitle: Text('${t.sendTab.selection.files(files: active.files.length)} · ${session?.status == SessionStatus.sending ? t.progressPage.titleSending : t.sendPage.waiting}'),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: LinearProgressIndicator(value: session?.status == SessionStatus.sending && total > 0 ? (sent / total).clamp(0.0, 1.0).toDouble() : null),
-              ),
-            ],
-            for (final (index, job) in queue.pending.indexed)
-              ListTile(
-                leading: Text('${index + 1}'),
-                title: Text(job.target.alias),
-                subtitle: Text(t.sendTab.selection.files(files: job.files.length)),
-                trailing: IconButton(
-                  tooltip: t.general.delete,
-                  icon: const Icon(Icons.close),
-                  onPressed: () => ref.notifier(transferQueueProvider).remove(job.id),
+    return Consumer(
+      builder: (context, ref) {
+        final queue = ref.watch(transferQueueProvider);
+        if (!queue.busy && queue.failures.isEmpty) return const SizedBox.shrink();
+        final active = queue.active;
+        final session = active == null ? null : ref.watch(sendProvider)[active.id];
+        final transfers = ref.watch(fileTransferProvider);
+        final files = session?.files.values.where(
+          (file) => transfers.getStatus(sessionId: active!.id, fileId: file.file.id) != FileStatus.skipped,
+        );
+        final total = files?.fold<int>(0, (sum, file) => sum + file.file.size) ?? 0;
+        final sent =
+            files?.fold<double>(0, (sum, file) => sum + file.file.size * transfers.getProgress(sessionId: active!.id, fileId: file.file.id)) ?? 0;
+        return Card(
+          margin: const EdgeInsets.symmetric(horizontal: _horizontalPadding, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(title: Text(t.general.queue), subtitle: Text('${queue.pending.length}')),
+              if (active != null) ...[
+                ListTile(
+                  leading: const Icon(Icons.upload),
+                  title: Text(active.target.alias),
+                  subtitle: Text(
+                    '${t.sendTab.selection.files(files: active.files.length)} · ${session?.status == SessionStatus.sending ? t.progressPage.titleSending : t.sendPage.waiting}',
+                  ),
                 ),
-              ),
-            for (final failure in queue.failures)
-              ListTile(leading: const Icon(Icons.error_outline), title: Text('${failure.alias}: ${switch (failure.status) {
-                SessionStatus.declined => t.sendPage.rejected,
-                SessionStatus.recipientBusy => t.sendPage.busy,
-                SessionStatus.tooManyAttempts => t.sendPage.tooManyAttempts,
-                SessionStatus.canceledBySender => t.progressPage.total.title.canceledSender,
-                SessionStatus.canceledByReceiver => t.progressPage.total.title.canceledReceiver,
-                SessionStatus.finishedWithErrors => t.progressPage.total.title.finishedError,
-                _ => t.general.error,
-              }}')),
-            if (queue.failures.isNotEmpty)
-              TextButton(onPressed: () => ref.notifier(transferQueueProvider).dismissFailures(), child: Text(t.general.close)),
-          ],
-        ),
-      );
-    });
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: LinearProgressIndicator(
+                    value: session?.status == SessionStatus.sending && total > 0 ? (sent / total).clamp(0.0, 1.0).toDouble() : null,
+                  ),
+                ),
+              ],
+              for (final (index, job) in queue.pending.indexed)
+                ListTile(
+                  leading: Text('${index + 1}'),
+                  title: Text(job.target.alias),
+                  subtitle: Text(t.sendTab.selection.files(files: job.files.length)),
+                  trailing: IconButton(
+                    tooltip: t.general.delete,
+                    icon: const Icon(Icons.close),
+                    onPressed: () => ref.notifier(transferQueueProvider).remove(job.id),
+                  ),
+                ),
+              for (final failure in queue.failures)
+                ListTile(
+                  leading: const Icon(Icons.error_outline),
+                  title: Text(
+                    '${failure.alias}: ${switch (failure.status) {
+                      SessionStatus.declined => t.sendPage.rejected,
+                      SessionStatus.recipientBusy => t.sendPage.busy,
+                      SessionStatus.tooManyAttempts => t.sendPage.tooManyAttempts,
+                      SessionStatus.canceledBySender => t.progressPage.total.title.canceledSender,
+                      SessionStatus.canceledByReceiver => t.progressPage.total.title.canceledReceiver,
+                      SessionStatus.finishedWithErrors => t.progressPage.total.title.finishedError,
+                      _ => t.general.error,
+                    }}',
+                  ),
+                ),
+              if (queue.failures.isNotEmpty)
+                TextButton(onPressed: () => ref.notifier(transferQueueProvider).dismissFailures(), child: Text(t.general.close)),
+            ],
+          ),
+        );
+      },
+    );
   }
 }

@@ -8,20 +8,36 @@ import 'package:localsend_isolates/model/session_status.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:test/test.dart';
 
-const file = CrossFile(name: 'test.txt', fileType: FileType.text, size: 1, thumbnail: null, asset: null, path: null, bytes: [65], lastModified: null, lastAccessed: null);
+const file = CrossFile(
+  name: 'test.txt',
+  fileType: FileType.text,
+  size: 1,
+  thumbnail: null,
+  asset: null,
+  path: null,
+  bytes: [65],
+  lastModified: null,
+  lastAccessed: null,
+);
 
 void main() {
   test('FIFO, independent selection, removal and continuation after failure', () async {
     final started = <QueuedTransfer>[];
     final completions = <Completer<SessionStatus>>[];
-    final ref = RefenaContainer(overrides: [
-      transferQueueProvider.overrideWithNotifier((ref) => TransferQueueNotifier(executor: (job) {
-        started.add(job);
-        final completion = Completer<SessionStatus>();
-        completions.add(completion);
-        return completion.future;
-      })),
-    ]);
+    final ref = RefenaContainer(
+      overrides: [
+        transferQueueProvider.overrideWithNotifier(
+          (ref) => TransferQueueNotifier(
+            executor: (job) {
+              started.add(job);
+              final completion = Completer<SessionStatus>();
+              completions.add(completion);
+              return completion.future;
+            },
+          ),
+        ),
+      ],
+    );
     final queue = ref.notifier(transferQueueProvider);
     final selection = [file];
     queue.enqueue(Device.empty, selection);
