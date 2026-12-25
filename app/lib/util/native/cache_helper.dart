@@ -3,6 +3,8 @@ import 'dart:isolate';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
+import 'package:localsend_app/provider/network/transfer_queue_provider.dart';
+import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
 import 'package:localsend_isolates/util/logger.dart';
@@ -19,6 +21,7 @@ final _logger = Logger('ClearCacheAction');
 class ClearCacheAction extends AsyncGlobalAction {
   @override
   Future<void> reduce() async {
+    if (ref.read(transferQueueProvider).busy || ref.read(selectedSendingFilesProvider).isNotEmpty) return;
     // The token statement must be outside the lambda because it must be executed on the root isolate.
     final token = ServicesBinding.rootIsolateToken!;
     await Isolate.run(() => _clear(token));

@@ -1,0 +1,82 @@
+name: Transfer queue candidate CI
+on:
+  push:
+    branches: ['queue-ci/**']
+permissions:
+  contents: read
+env:
+  FLUTTER_VERSION: '3.41.9'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      formatted: ${{ steps.format.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: flutter-actions/setup-flutter@v4
+        with:
+          version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - run: flutter pub get
+        working-directory: app
+      - run: flutter pub get
+        working-directory: packages/localsend_isolates/rust_builder/cargokit/build_tool
+      - name: Format and export changes
+        id: format
+        shell: bash
+        run: |
+          (cd app && dart format lib test)
+          git diff --binary -- app/lib app/test > "$RUNNER_TEMP/format.patch"
+          if [ -s "$RUNNER_TEMP/format.patch" ]; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dart-format-patch
+          path: ${{ runner.temp }}/format.patch
+          if-no-files-found: error
+      - run: dart format --output=none --set-exit-if-changed lib test
+        working-directory: app
+      - run: flutter analyze
+        working-directory: app
+      - run: flutter test
+        if: ${{ !cancelled() && steps.format.outcome == 'success' }}
+        working-directory: app
+      - run: flutter pub get
+        id: isolates_deps
+        if: ${{ !cancelled() && steps.format.outcome == 'success' }}
+        working-directory: packages/localsend_isolates
+      - run: flutter test
+        if: ${{ !cancelled() && steps.isolates_deps.outcome == 'success' }}
+        working-directory: packages/localsend_isolates
+  windows:
+    needs: test
+    if: ${{ needs.test.outputs.formatted == 'false' }}
+    runs-on: windows-latest
+    steps:
+      - run: git config --system core.longpaths true
+      - uses: actions/checkout@v6
+      - run: choco install unzip --no-progress -y
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: Build unsigned MSIX helper
+        shell: pwsh
+        run: |
+          $makepri = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\makepri.exe' | Select-Object -Last 1
+          & $makepri.FullName new /pr support\build\msix\content /cf support\build\msix\priconfig.xml /mn support\build\msix\content\AppxManifest.xml /of support\build\msix\content\resources.pri /o
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & 'C:\Program Files (x86)\Windows Kits\10\App Certification Kit\makeappx.exe' pack /o /d support\build\msix\content /nv /p app\windows\localsend_msix_helper.msix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run: flutter pub get
+        working-directory: app
+      - run: flutter build windows
+        working-directory: app
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-unsigned
+          path: app/build/windows/x64/runner/Release/
+          if-no-files-found: error

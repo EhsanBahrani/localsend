@@ -82,6 +82,25 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     }).toString();
   }
 
+  final _queuedSessions = <String>{};
+
+  /// Runs one queue-owned session to completion without touching the current selection.
+  Future<SessionStatus> runQueuedSession({required String sessionId, required Device target, required List<CrossFile> files}) async {
+    _queuedSessions.add(sessionId);
+    try {
+      await startSession(target: target, files: files, background: true, queuedSessionId: sessionId);
+      return state[sessionId]?.status ?? SessionStatus.canceledBySender;
+    } finally {
+      final session = state[sessionId];
+      if (session != null && (session.status == SessionStatus.waiting || session.status == SessionStatus.sending)) {
+        cancelSession(sessionId);
+      } else {
+        closeSession(sessionId);
+      }
+      _queuedSessions.remove(sessionId);
+    }
+  }
+
   /// Starts a session.
   /// If [background] is true, then the session closes itself on success and no pages will be open
   /// If [background] is false, then this method will open pages by itself and waits for user input to close the session.
@@ -89,11 +108,12 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     required Device target,
     required List<CrossFile> files,
     required bool background,
+    String? queuedSessionId,
   }) async {
     // Pinned to the device the user picked, so the request is not sent at all
     // if someone else answers on that address.
     final client = ref.read(httpProvider).pinnedTo(target.fingerprint);
-    final sessionId = _uuid.v4();
+    final sessionId = queuedSessionId ?? _uuid.v4();
     final createChecksums = ref.read(settingsProvider).createChecksums;
 
     // The ids are assigned upfront, so the checksums calculated below
@@ -413,7 +433,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       state = state.updateSession(
         sessionId: sessionId,
         state: (s) => s?.copyWith(
-          status: SessionStatus.finished,
+          status: _queuedSessions.contains(sessionId) ? SessionStatus.finishedWithErrors : SessionStatus.finished,
         ),
       );
 
@@ -425,7 +445,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         ref.global.dispatch(NavigateAction.popUntilRoot());
       }
 
-      closeSession(sessionId);
+      if (!_queuedSessions.contains(sessionId)) closeSession(sessionId);
       return;
     }
 
@@ -572,7 +592,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       _logger.info('Transfer was canceled.');
     } else {
       final hasError = ref.read(fileTransferProvider).getStatuses(sessionId).any((status) => status == FileStatus.failed);
-      if (!hasError && sessionState.background == true) {
+      if (!hasError && sessionState.background == true && !_queuedSessions.contains(sessionId)) {
         // close session because everything is fine and it is in background
         closeSession(sessionId);
         _logger.info('Transfer finished and session removed.');
@@ -845,7 +865,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     _hashCancelTokens.remove(sessionId)?.cancel();
     _prepareUploadCancelTokens.remove(sessionId)?.cancel();
     state = state.removeSession(ref, sessionId);
-    if (sessionState.status == SessionStatus.finished && ref.read(settingsProvider).sendMode == SendMode.single) {
+    if (!_queuedSessions.contains(sessionId) && sessionState.status == SessionStatus.finished && ref.read(settingsProvider).sendMode == SendMode.single) {
       // clear selected files
       ref.redux(selectedSendingFilesProvider).dispatch(ClearSelectionAction());
     }
