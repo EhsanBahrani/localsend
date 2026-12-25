@@ -356,6 +356,9 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
 
 /// Removes all files from the list.
 class ClearSelectionAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> with GlobalActions {
+  final bool clearCache;
+
+  ClearSelectionAction({this.clearCache = true});
   @override
   List<CrossFile> reduce() {
     return const [];
@@ -363,6 +366,6 @@ class ClearSelectionAction extends ReduxAction<SelectedSendingFilesNotifier, Lis
 
   @override
   void after() {
-    global.dispatchAsync(ClearCacheAction()); // ignore: discarded_futures
+    if (clearCache) global.dispatchAsync(ClearCacheAction()); // ignore: discarded_futures
   }
 }

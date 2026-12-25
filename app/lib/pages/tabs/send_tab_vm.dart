@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
 import 'package:localsend_app/model/send_mode.dart';
@@ -12,6 +13,7 @@ import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/provider/network/transfer_queue_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/widget/dialogs/add_file_dialog.dart';
@@ -55,6 +57,11 @@ final sendTabVmProvider = ViewProvider((ref) {
   final nearbyDevices = ref.watch(nearbyDevicesProvider).allDevices.values;
   final favoriteDevices = ref.watch(favoritesProvider);
 
+  void enqueue(Device device, List<CrossFile> files) {
+    ref.notifier(transferQueueProvider).enqueue(device, files);
+    ref.redux(selectedSendingFilesProvider).dispatch(ClearSelectionAction(clearCache: false));
+  }
+
   return SendTabVm(
     sendMode: sendMode,
     selectedFiles: selectedFiles,
@@ -80,13 +87,13 @@ final sendTabVmProvider = ViewProvider((ref) {
         builder: (_) => const AddressInputDialog(),
       );
       if (device != null && context.mounted) {
-        await ref
-            .notifier(sendProvider)
-            .startSession(
-              target: device,
-              files: files,
-              background: false,
-            );
+        files = ref.read(selectedSendingFilesProvider);
+        if (files.isEmpty) return;
+        if (ref.read(settingsProvider).sendMode == SendMode.single) {
+          enqueue(device, files);
+        } else {
+          await ref.notifier(sendProvider).startSession(target: device, files: files, background: false);
+        }
       }
     },
     onTapFavorite: (context) async {
@@ -105,20 +112,22 @@ final sendTabVmProvider = ViewProvider((ref) {
 
         files = ref.read(selectedSendingFilesProvider);
 
-        if (files.isEmpty) {
+        if (files.isEmpty || !context.mounted) {
           return;
         }
 
-        await ref
-            .notifier(sendProvider)
-            .startSession(
-              target: device,
-              files: files,
-              background: false,
-            );
+        if (ref.read(settingsProvider).sendMode == SendMode.single) {
+          enqueue(device, files);
+        } else {
+          await ref.notifier(sendProvider).startSession(target: device, files: files, background: false);
+        }
       }
     },
     onTapSendMode: (context, mode) async {
+      if (ref.read(transferQueueProvider).busy) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.sendPage.waiting)));
+        return;
+      }
       if (mode == SendMode.link) {
         var files = ref.read(selectedSendingFilesProvider);
         if (files.isEmpty) {
@@ -153,17 +162,15 @@ final sendTabVmProvider = ViewProvider((ref) {
 
       files = ref.read(selectedSendingFilesProvider);
 
-      if (files.isEmpty) {
+      if (files.isEmpty || !context.mounted) {
         return;
       }
 
-      await ref
-          .notifier(sendProvider)
-          .startSession(
-            target: device,
-            files: files,
-            background: false,
-          );
+      if (ref.read(settingsProvider).sendMode == SendMode.single) {
+        enqueue(device, files);
+      } else {
+        await ref.notifier(sendProvider).startSession(target: device, files: files, background: false);
+      }
     },
     onTapDeviceMultiSend: (context, device) async {
       final session = ref.read(sendProvider).values.firstWhereOrNull((s) => s.target.ip == device.ip);
